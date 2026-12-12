@@ -11,8 +11,8 @@ pub enum DisplayStrategy {
     #[default]
     Virtualization,
 
-    /// Only the amount of rows specified is shown. Once the user scrolls down,
-    /// more rows will be loaded. The scrollbar handle will shrink progressively
+    /// Rows are loaded as the user scrolls down. The data provider is not asked for the
+    /// total number of rows, so the scrollbar handle will shrink progressively
     /// as more and more rows are loaded.
     InfiniteScroll,
 
@@ -31,17 +31,25 @@ pub enum DisplayStrategy {
 }
 
 impl DisplayStrategy {
-    pub(crate) fn set_row_count(&self, row_count: usize) {
+    pub(crate) fn set_row_count(&self, row_count: usize, clamp_page: bool) {
         match self {
             Self::Pagination {
                 row_count: page_row_count,
                 controller,
             } => {
-                controller.page_count_signal.set(if *page_row_count != 0 {
+                let page_count = if *page_row_count != 0 {
                     Some(row_count.div_ceil(*page_row_count))
                 } else {
                     None
-                });
+                };
+                controller.page_count_signal.set(page_count);
+
+                if clamp_page && let Some(page_count) = page_count {
+                    let last_page = page_count.saturating_sub(1);
+                    if controller.current_page.get_untracked() > last_page {
+                        controller.current_page.set(last_page);
+                    }
+                }
             }
             _ => {
                 // do nothing
@@ -54,6 +62,17 @@ impl DisplayStrategy {
 #[derive(Copy, Clone)]
 pub struct PaginationController {
     /// The current page. The first page is `0`.
+    ///
+    /// When the table learns the exact row count, it moves `current_page` back to the last page
+    /// if it points past the end. That happens on the first load and on every reload if the data
+    /// provider reports a row count. Without one, the table only finds the end by loading rows,
+    /// and a page so far past the end that no rows come back stays empty.
+    /// [`next`](PaginationController::next) stops at the last page.
+    ///
+    /// A value set after the row count is known isn't checked until the next reload. Setting a
+    /// page past the end shows an empty page. If the value can be out of range (for example when
+    /// it comes from a URL), check it against [`page_count`](PaginationController::page_count)
+    /// first.
     pub current_page: RwSignal<usize>,
     page_count_signal: RwSignal<Option<usize>>,
 }
@@ -69,15 +88,24 @@ impl Default for PaginationController {
 }
 
 impl PaginationController {
-    /// Call this to go to the next page
+    /// Call this to go to the next page. Once the [`page_count`](Self::page_count) is known, this
+    /// stops at the last page.
     pub fn next(&self) {
-        self.current_page.set(self.current_page.get_untracked() + 1);
+        let mut next_page = self.current_page.get_untracked() + 1;
+        if let Some(page_count) = self.page_count_signal.get_untracked() {
+            next_page = next_page.min(page_count.saturating_sub(1));
+        }
+        self.current_page.set(next_page);
     }
 
-    /// Call this to go to the previous page
+    /// Call this to go to the previous page. Once the [`page_count`](Self::page_count) is known,
+    /// this goes to the last page when the current page is past the end.
     pub fn previous(&self) {
-        self.current_page
-            .set(self.current_page.get_untracked().saturating_sub(1));
+        let mut previous_page = self.current_page.get_untracked().saturating_sub(1);
+        if let Some(page_count) = self.page_count_signal.get_untracked() {
+            previous_page = previous_page.min(page_count.saturating_sub(1));
+        }
+        self.current_page.set(previous_page);
     }
 
     /// Returns a `Signal` of the page count once loaded. Depending on your table data provider

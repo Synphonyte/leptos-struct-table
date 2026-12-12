@@ -166,8 +166,10 @@ pub fn TableContent<Row, Column, DataP, Err, ClsP, ScrollEl, ScrollM>(
     /// Used for hiding and ordering columns.
     #[prop(default = RwSignal::new(Row::columns().into()), into)]
     columns: RwSignal<Vec<Column>>,
-    /// This is called once the number of rows is known.
-    /// It will only be executed if [`TableDataProvider::row_count`] returns `Some(...)`.
+    /// This is called whenever the number of rows becomes known: when
+    /// [`TableDataProvider::row_count`] returns `Some(...)`, or when loading rows reaches the end
+    /// of the data. If a load past the end returns no rows at all, the number is only an upper
+    /// bound.
     ///
     /// See the [paginated_rest_datasource example](https://github.com/Synphonyte/leptos-struct-table/blob/master/examples/paginated_rest_datasource/src/main.rs)
     /// for how to use.
@@ -237,20 +239,44 @@ where
 
     let first_selected_index = RwSignal::new(None::<usize>);
 
-    let (row_count, set_row_count) = signal(None::<usize>);
+    let fetches_row_count = matches!(
+        display_strategy,
+        DisplayStrategy::Virtualization | DisplayStrategy::Pagination { .. }
+    );
 
-    let set_known_row_count = move |row_count: usize| {
-        set_row_count.set(Some(row_count));
+    let (row_count, set_row_count) = signal(if fetches_row_count {
+        RowCountState::NotLoaded
+    } else {
+        RowCountState::Unknown
+    });
+
+    let set_known_row_count = move |row_count: usize, clamp_page: bool| {
+        set_row_count.set(RowCountState::Known(row_count));
         loaded_rows.write().resize(row_count);
         on_row_count.run(row_count);
-        display_strategy.set_row_count(row_count);
+        display_strategy.set_row_count(row_count, clamp_page);
     };
 
+    let sort_pending = StoredValue::new(false);
+    let sort_retry = Trigger::new();
+
+    // A sorting change can't be applied while a request holds its borrow of `rows`.
+    // Every request calls this once it has released the borrow.
+    let retry_pending_sort = move || {
+        if sort_pending.try_get_value() == Some(true) {
+            sort_retry.notify();
+        }
+    };
+
+    let count_request_id = StoredValue::new(0_usize);
     let load_row_count = {
         let rows = Rc::clone(&rows);
         let set_known_row_count = set_known_row_count.clone();
 
         move || {
+            let request_id = count_request_id.get_value().overflowing_add(1).0;
+            count_request_id.set_value(request_id);
+
             spawn_local({
                 let rows = Rc::clone(&rows);
                 let set_known_row_count = set_known_row_count.clone();
@@ -259,13 +285,17 @@ where
                     // TODO: can we avoid this?
                     let row_count = rows.borrow().row_count().await;
 
-                    // check if this component was disposed of
-                    if sorting.try_with_untracked(|_| {}).is_none() {
+                    retry_pending_sort();
+
+                    // a reload started a newer count request in the meantime
+                    // or this component was disposed of
+                    if count_request_id.try_get_value() != Some(request_id) {
                         return;
                     }
 
-                    if let Some(row_count) = row_count {
-                        set_known_row_count(row_count);
+                    match row_count {
+                        Some(row_count) => set_known_row_count(row_count, true),
+                        None => set_row_count.set(RowCountState::Unknown),
                     }
                 }
             })
@@ -273,24 +303,21 @@ where
     };
 
     let (reload_count, set_reload_count) = signal(0_usize);
-    let clear = {
-        let load_row_count = load_row_count.clone();
+    let clear = move |clear_row_count: bool| {
+        selection.clear();
+        first_selected_index.set(None);
+        LoadedRows::<Row>::clear(&mut loaded_rows.write());
 
-        move |clear_row_count: bool| {
-            selection.clear();
-            first_selected_index.set(None);
-            LoadedRows::<Row>::clear(&mut loaded_rows.write());
-
-            if clear_row_count {
-                let reload = row_count.get_untracked().is_some();
-                set_row_count.set(None);
-                if reload {
-                    load_row_count();
-                }
+        if clear_row_count {
+            if fetches_row_count {
+                set_row_count.set(RowCountState::NotLoaded);
+                load_row_count();
+            } else {
+                set_row_count.set(RowCountState::Unknown);
             }
-
-            set_reload_count.set(reload_count.get_untracked().overflowing_add(1).0);
         }
+
+        set_reload_count.set(reload_count.get_untracked().overflowing_add(1).0);
     };
 
     let on_head_click = move |event: TableHeadEvent<Column>| {
@@ -302,11 +329,18 @@ where
         let rows = Rc::clone(&rows);
 
         move || {
+            sort_retry.track();
+
             let sorting = sorting.read();
             if let Ok(mut rows) = rows.try_borrow_mut() {
                 rows.set_sorting(&sorting);
+                sort_pending.set_value(false);
                 clear(false);
-            };
+            } else {
+                sort_pending.set_value(true);
+                // the requests still in flight would bring rows in the old order
+                set_reload_count.set(reload_count.get_untracked().overflowing_add(1).0);
+            }
         }
     });
 
@@ -344,14 +378,6 @@ where
         UseElementSizeOptions::default().box_(web_sys::ResizeObserverBoxOptions::ContentBox),
     );
 
-    Effect::new(move || {
-        if let DisplayStrategy::Virtualization | DisplayStrategy::Pagination { .. } =
-            display_strategy
-        {
-            load_row_count();
-        }
-    });
-
     let (average_row_height, set_average_row_height) = signal(20.0);
 
     let first_visible_row_index = if let DisplayStrategy::Pagination {
@@ -386,7 +412,7 @@ where
         Signal::derive(move || 0.0)
     } else {
         Memo::new(move |_| {
-            let row_count_after = if let Some(row_count) = row_count.get() {
+            let row_count_after = if let RowCountState::Known(row_count) = row_count.get() {
                 (row_count.saturating_sub(display_range.get().end)) as f64
             } else {
                 0.0
@@ -452,9 +478,9 @@ where
                 row_count.get(),
             )
         },
-        move |(first_visible, visible_count, row_count_opt), _, _| {
+        move |(first_visible, visible_count, row_count_state), _, _| {
             let visible_count = *visible_count;
-            let row_count_opt = *row_count_opt;
+            let row_count_state = *row_count_state;
             let first_visible = *first_visible;
 
             let visible_count = visible_count.min(MAX_DISPLAY_ROW_COUNT);
@@ -466,20 +492,28 @@ where
             let mut start = first_visible.saturating_sub(visible_count * 2);
             let mut end = start + visible_count * 5;
 
-            if let Some(row_count) = row_count_opt {
-                // Clamp end to row_count if we know it
-                end = end.min(row_count);
+            match row_count_state {
+                RowCountState::NotLoaded => return,
+                RowCountState::Known(row_count) => {
+                    // Clamp end to row_count if we know it
+                    end = end.min(row_count);
 
-                // Ensure start is within valid bounds *after* clamping end
-                start = start.min(end); // Crucial: prevent start > end
-            } else {
-                return;
+                    // Ensure start is within valid bounds *after* clamping end
+                    start = start.min(end); // Crucial: prevent start > end
+                }
+                RowCountState::Unknown => {
+                    // If total number of rows is unknown, we don't clamp,
+                    // but limit to MAX_DISPLAY_ROW_COUNT
+                    if !matches!(display_strategy, DisplayStrategy::Pagination { .. }) {
+                        end = end.min(start + MAX_DISPLAY_ROW_COUNT);
+                    }
+                }
             }
 
             if let Some(chunk_size) = DataP::CHUNK_SIZE {
                 start = (start / chunk_size) * chunk_size;
                 // Skip when the current end is expected to be the end of all fetchable data.
-                if Some(end) != row_count_opt {
+                if RowCountState::Known(end) != row_count_state {
                     end = end.div_ceil(chunk_size) * chunk_size; // Round end *up* to nearest chunk size
                 }
             }
@@ -498,6 +532,12 @@ where
                     loaded_rows.resize(end);
                 }
             });
+
+            // The pending sorting can only be applied once no request holds `rows`,
+            // so no new ones are started until then.
+            if sort_pending.get_value() {
+                return;
+            }
 
             let missing_range =
                 loaded_rows.with_untracked(|loaded_rows| loaded_rows.missing_range(range.clone()));
@@ -519,6 +559,9 @@ where
                 let loading_ranges =
                     compute_ranges_to_load::<DataP, Row, Column, Err>(missing_range);
 
+                // Read here and not in the spawned tasks: a reload can happen before they start.
+                let latest_reload_count = reload_count.get_untracked();
+
                 // TODO : implement max concurrent requests
                 for missing_range in loading_ranges {
                     let compute_average_row_height = compute_average_row_height.clone();
@@ -527,9 +570,9 @@ where
                         let set_known_row_count = set_known_row_count.clone();
 
                         async move {
-                            let Some(latest_reload_count) = reload_count.try_get_untracked() else {
+                            if reload_count.try_get_untracked() != Some(latest_reload_count) {
                                 return;
-                            };
+                            }
 
                             // TODO: can we avoid this?
                             let result = rows
@@ -537,6 +580,8 @@ where
                                 .get_rows(missing_range.clone())
                                 .await
                                 .map_err(|err| format!("{err:?}"));
+
+                            retry_pending_sort();
 
                             if let Some(reload_count) = reload_count.try_get_untracked() {
                                 // make sure the loaded data is still valid
@@ -547,16 +592,22 @@ where
                                 if let Ok((_, loaded_range)) = &result
                                     && loaded_range.end < missing_range.end
                                 {
-                                    match row_count_opt {
-                                        // Use pre-fetched value!
-                                        Some(row_count) => {
-                                            if loaded_range.end < row_count {
-                                                set_known_row_count(loaded_range.end);
-                                            }
+                                    let is_lower = match row_count.get_untracked() {
+                                        RowCountState::Known(row_count) => {
+                                            loaded_range.end < row_count
                                         }
-                                        None => {
-                                            set_known_row_count(loaded_range.end);
-                                        }
+                                        RowCountState::NotLoaded | RowCountState::Unknown => true,
+                                    };
+
+                                    if is_lower {
+                                        // An empty read only gives an upper bound for the row
+                                        // count, so the page isn't clamped to it. Otherwise each
+                                        // clamp would request an earlier range, which could come
+                                        // back empty again.
+                                        set_known_row_count(
+                                            loaded_range.end,
+                                            !loaded_range.is_empty(),
+                                        );
                                     }
                                 }
                                 loaded_rows.write().write_loaded(result, missing_range);
@@ -567,7 +618,7 @@ where
                 }
             }
         },
-        false,
+        true,
     );
 
     let thead_content =
@@ -726,6 +777,15 @@ where
 
         {tbody}
     }
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+enum RowCountState {
+    /// The count has been requested from the data provider but hasn't arrived yet.
+    NotLoaded,
+    /// The data provider doesn't know the count (or the display strategy doesn't ask for it).
+    Unknown,
+    Known(usize),
 }
 
 fn compute_ranges_to_load<DataP, Row, Column, Err>(missing_range: Range<usize>) -> Vec<Range<usize>>

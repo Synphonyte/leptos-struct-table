@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Changes 🔥
+
+- With `DisplayStrategy::Pagination` the table now moves `PaginationController::current_page` back to the last page if it points past the end when the row count arrives.
+- `PaginationController::next()` stops at the last page once the page count is known. `previous()` goes to the last page when the current page is past the end.
+- `DisplayStrategy::InfiniteScroll` never asks the data provider for the row count. Before, it did after a reload once the end of the data had been reached.
+
+### Fixes 🐛
+
+- Fixed no rows being loaded with `DisplayStrategy::InfiniteScroll` or when the data provider's `row_count` returns `None` (regression in 0.19.1).
+- Fixed an outdated row count being applied when a reload happened while the count was loading.
+- Fixed a sorting change being ignored while rows or the row count were loading.
+
+### Examples 🧪
+
+- Added the `infinite_scroll` example.
+
 ## [0.20.0] - 2026-11-19
 
 ### Breaking Changes 🛠️

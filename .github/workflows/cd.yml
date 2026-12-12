@@ -51,6 +51,7 @@ jobs:
           - generic
           - getter
           - i18n
+          - infinite_scroll
           - paginated_rest_datasource
           - pagination
           - selectable

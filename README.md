@@ -400,6 +400,7 @@ The following options are available. Check their docs for more details.
 - [`DisplayStrategy::Pagination`](https://docs.rs/leptos-struct-table/latest/leptos_struct_table/display_strategy/enum.DisplayStrategy.html#variant.Pagination)
 
 Please have a look at the [pagination example](https://github.com/Synphonyte/leptos-struct-table/tree/master/examples/pagination/src/main.rs) for more information on how to use pagination.
+The [infinite_scroll example](https://github.com/Synphonyte/leptos-struct-table/tree/master/examples/infinite_scroll/src/main.rs) shows infinite scrolling with a data provider that doesn't know its row count.
 
 ## I18n
 
