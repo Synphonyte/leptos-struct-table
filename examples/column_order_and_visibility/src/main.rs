@@ -5,10 +5,8 @@ mod tailwind;
 
 use crate::tailwind::TailwindClassesPreset;
 use ::chrono::NaiveDate;
-use derive_more::{Deref, DerefMut};
 use leptos::prelude::*;
 use leptos_struct_table::*;
-use std::sync::Arc;
 
 /// This generates the component BookTable
 #[derive(TableRow, Clone)]
@@ -30,10 +28,6 @@ pub struct Book {
     #[table(none_value = "-")]
     pub description: Option<String>,
 }
-
-/// New-type pattern because otherwise the impl TableRow doesn't work because of orphan rules.
-#[derive(Deref, DerefMut, Clone)]
-pub struct ArcBook(Arc<Book>);
 
 struct CustomHeadDragHandler;
 

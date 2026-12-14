@@ -52,6 +52,7 @@ where
     Column: PartialEq + Copy + Send + Sync + std::fmt::Debug + 'static,
 {
     let style = default_th_sorting_style(sort_priority, sort_direction);
+    let aria_sort = default_th_aria_sort(sort_priority, sort_direction);
 
     let drag_classes = drag_handler.0.get_drag_classes(drag_state, index, columns);
 
@@ -59,6 +60,7 @@ where
         <th
             class=move || format!("{} {}", class.get(), drag_classes.get())
             style=style
+            aria-sort=aria_sort
             draggable="true"
             on:click=move |mouse_event| on_click(TableHeadEvent {
                 index,
@@ -117,5 +119,27 @@ pub fn default_th_sorting_style(
         };
 
         format!("{} {}", sort, priority)
+    })
+}
+
+/// Returns the value of the `aria-sort` attribute for a table header cell.
+/// You can use this function to implement your own custom table header cell renderer.
+///
+/// Only the primary sort column gets a value because ARIA expects `aria-sort` on at most
+/// one header at a time. All other columns get `None`, which removes the attribute.
+pub fn default_th_aria_sort(
+    sort_priority: Signal<Option<usize>>,
+    sort_direction: Signal<ColumnSort>,
+) -> Signal<Option<&'static str>> {
+    Signal::derive(move || {
+        if !matches!(sort_priority.get(), None | Some(0)) {
+            return None;
+        }
+
+        match sort_direction.get() {
+            ColumnSort::Ascending => Some("ascending"),
+            ColumnSort::Descending => Some("descending"),
+            ColumnSort::None => None,
+        }
     })
 }

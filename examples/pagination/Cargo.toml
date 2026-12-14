@@ -11,8 +11,3 @@ console_log = "1"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 gloo-net = { version = "0.6.0", features = ["http"] }
-
-[dev-dependencies]
-wasm-bindgen = "0.2"
-wasm-bindgen-test = "0.3.0"
-web-sys = "0.3"

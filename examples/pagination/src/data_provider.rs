@@ -67,19 +67,15 @@ impl PaginatedTableDataProvider<Brewery, usize> for BreweryDataProvider {
     }
 
     async fn row_count(&self) -> Option<usize> {
-        let resp: Option<MetaResponse> = Request::get("https://api.openbrewerydb.org/v1/breweries/meta")
+        let resp: MetaResponse = Request::get("https://api.openbrewerydb.org/v1/breweries/meta")
             .send()
             .await
-            .map_err(|e| e.to_string())
             .ok()?
             .json()
             .await
-            .map_err(|e| e.to_string())
             .ok()?;
 
-        let count = resp.map(|r| r.total)?.parse::<usize>().ok()?;
-
-        Some(count)
+        Some(resp.total)
     }
 
     fn set_sorting(&mut self, sorting: &VecDeque<(usize, ColumnSort)>) {

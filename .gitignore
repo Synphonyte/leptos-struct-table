@@ -3,5 +3,6 @@ dist
 Cargo.lock
 node_modules
 package*.json
+!examples/e2e/package*.json
 .DS_Store
 *.sqlite3-wal

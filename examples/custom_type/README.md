@@ -1,4 +1,4 @@
-### A table example with custom local data stored as `Vec<Rc<Book>>`.
+### A table example with custom local data stored as `Vec<ArcBook>`, a new-type around `Arc<Book>`.
 
 To make this example work, you must download / fork the whole repo because this is in the Cargo.toml: `leptos-struct-table = { path = "../.." }`.
 

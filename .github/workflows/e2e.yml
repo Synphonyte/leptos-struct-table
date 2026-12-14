@@ -1,0 +1,99 @@
+name: E2E Tests
+
+on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - "**"
+      - "!/*.md"
+      - "!/**.md"
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: "${{ github.workflow }} @ ${{ github.event.pull_request.head.label || github.head_ref || github.ref }}"
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  e2e:
+    name: E2E ${{ matrix.example }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        example:
+          - bootstrap
+          - column_index_type
+          - column_order_and_visibility
+          - context_menu
+          - custom_renderers_svg
+          - custom_row_renderer
+          - custom_type
+          - editable
+          - generic
+          - getter
+          - i18n
+          - infinite_scroll
+          - paginated_rest_datasource
+          - pagination
+          - selectable
+          - serverfn_sqlx
+          - simple
+          - table_grouping
+          - tailwind
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: ${{ matrix.example == 'serverfn_sqlx' }}
+
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: nightly
+          target: wasm32-unknown-unknown
+          cache-workspaces: examples/${{ matrix.example }}
+
+      - name: Install Trunk
+        if: matrix.example != 'serverfn_sqlx'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: trunk
+
+      - name: Install cargo-leptos
+        if: matrix.example == 'serverfn_sqlx'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-leptos
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: examples/e2e/package-lock.json
+
+      - name: Install dependencies
+        working-directory: examples/e2e
+        run: npm ci
+
+      - name: Install Playwright browser
+        working-directory: examples/e2e
+        run: npx playwright install --with-deps chromium
+
+      - name: Run tests
+        working-directory: examples/e2e
+        run: npx playwright test --project=${{ matrix.example }}
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-${{ matrix.example }}
+          path: examples/e2e/playwright-report
+          retention-days: 7

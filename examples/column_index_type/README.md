@@ -1,5 +1,5 @@
 ### A table example with a generated enum as column index type.
-Two custom renders are also used to show where the generated enum type needs to fill in and how it can be used.
+A custom cell renderer is also used to show where the generated enum type needs to fill in and how it can be used.
 
 To make this example work, you must download / fork the whole repo because this is in the Cargo.toml: `leptos-struct-table = { path = "../.." }`.
 

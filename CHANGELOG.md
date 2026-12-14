@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### New Features 🚀
+
+- `DefaultTableHeaderCellRenderer` sets `aria-sort` on the primary sort column. The new `default_th_aria_sort` function gives custom header cell renderers the same value.
+
 ### Changes 🔥
 
 - With `DisplayStrategy::Pagination` the table now moves `PaginationController::current_page` back to the last page if it points past the end when the row count arrives.
@@ -13,10 +17,12 @@
 - Fixed no rows being loaded with `DisplayStrategy::InfiniteScroll` or when the data provider's `row_count` returns `None` (regression in 0.19.1).
 - Fixed an outdated row count being applied when a reload happened while the count was loading.
 - Fixed a sorting change being ignored while rows or the row count were loading.
+- Fixed the sort icons of `TailwindClassesPreset` not showing with Tailwind 4. The classes now use `content-[var(--sort-icon)]`, which works with Tailwind 3 and 4.
 
 ### Examples 🧪
 
 - Added the `infinite_scroll` example.
+- Added Playwright end-to-end tests for all examples in `examples/e2e`.
 
 ## [0.20.0] - 2026-11-19
 

@@ -37,38 +37,9 @@ jobs:
 
   test_examples:
     name: Test Examples
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        example:
-          - bootstrap
-          - column_index_type
-          - column_order_and_visibility
-          - custom_renderers_svg
-          - custom_row_renderer
-          - editable
-          - generic
-          - getter
-          - i18n
-          - infinite_scroll
-          - paginated_rest_datasource
-          - pagination
-          - selectable
-          - serverfn_sqlx
-          - simple
-          - tailwind
-    steps:
-      - uses: actions/checkout@v7
-      - name: Setup Rust
-        uses: actions-rust-lang/setup-rust-toolchain@v2
-        with:
-          toolchain: nightly
-      - name: Build example ${{ matrix.example }}
-        run: |
-          cd ${{ github.workspace }}/examples/${{ matrix.example }}/
-          cargo build
-        shell: bash
+    permissions:
+      contents: read
+    uses: ./.github/workflows/e2e.yml
 
   publish:
     name: Publish

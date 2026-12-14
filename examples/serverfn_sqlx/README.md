@@ -8,6 +8,12 @@ If you don't have `cargo-leptos` installed you can install it with
 cargo install cargo-leptos
 ```
 
+The SQLite database `db.sqlite3` is stored with Git LFS. If it's only a small text file, fetch it with
+
+```bash
+git lfs pull
+```
+
 To run the example execute
 
 ```bash
